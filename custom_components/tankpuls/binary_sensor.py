@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
@@ -52,3 +54,14 @@ class StationOpenSensor(TankpulsStationEntity, BinarySensorEntity):
         if data is None:
             return None
         return {"open": True, "closed": False}.get(data.station.status)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return opening times and the 24/7 flag (read by the Lovelace card)."""
+        data = self.station_data
+        if data is None:
+            return None
+        return {
+            "twenty_four_seven": data.station.is_open_24h,
+            "opening_times": data.station.opening_hours,
+        }

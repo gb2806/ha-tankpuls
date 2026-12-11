@@ -94,6 +94,7 @@ class Station:
     status: str  # open | closed | no_prices
     is_active: bool = True
     is_open_24h: bool = False
+    opening_hours: list[dict[str, str]] = field(default_factory=list)
     external_id: str | None = None
     distance_m: float | None = None
     price: float | None = None
@@ -184,6 +185,69 @@ def fuel_stats(history: list[Price], now: datetime, days: int = 7) -> dict[str, 
     return stats
 
 
+_DAY_PREFIXES = (
+    ("mo", "Mo"),
+    ("di", "Di"),
+    ("tu", "Di"),
+    ("mi", "Mi"),
+    ("we", "Mi"),
+    ("do", "Do"),
+    ("th", "Do"),
+    ("fr", "Fr"),
+    ("sa", "Sa"),
+    ("so", "So"),
+    ("su", "So"),
+)
+_ISO_DAYS = {"1": "Mo", "2": "Di", "3": "Mi", "4": "Do", "5": "Fr", "6": "Sa", "7": "So", "0": "So"}
+
+
+def _short_day(value: Any) -> str | None:
+    """Return a German two-letter weekday for a day name, or None if unknown."""
+    text = str(value).strip().lower()
+    if text in _ISO_DAYS:
+        return _ISO_DAYS[text]
+    for prefix, short in _DAY_PREFIXES:
+        if text.startswith(prefix):
+            return short
+    return None
+
+
+def normalize_opening_hours(raw: Any) -> list[dict[str, str]]:
+    """Convert the API's openingHours into [{days, start_time, end_time}].
+
+    Accepts both shapes of the API: {days: [...], times: [{open, close}]} and
+    {text, start, end}. Anything unreadable is skipped.
+    """
+    if not isinstance(raw, list):
+        return []
+    result: list[dict[str, str]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        if "times" in item:
+            days = [d for d in map(_short_day, item.get("days") or []) if d]
+            if not days:
+                continue
+            for window in item.get("times") or []:
+                if isinstance(window, dict) and window.get("open") and window.get("close"):
+                    result.append(
+                        {
+                            "days": ", ".join(days),
+                            "start_time": str(window["open"]),
+                            "end_time": str(window["close"]),
+                        }
+                    )
+        elif item.get("start") and item.get("end"):
+            result.append(
+                {
+                    "days": str(item.get("text") or ""),
+                    "start_time": str(item["start"]),
+                    "end_time": str(item["end"]),
+                }
+            )
+    return result
+
+
 def parse_station(raw: dict[str, Any]) -> Station:
     """Build a Station from a StationResource."""
     return Station(
@@ -198,6 +262,7 @@ def parse_station(raw: dict[str, Any]) -> Station:
         status=raw.get("status") or "no_prices",
         is_active=raw.get("isActive", True) is not False,
         is_open_24h=bool(raw.get("isOpen24h")),
+        opening_hours=normalize_opening_hours(raw.get("openingHours")),
         external_id=raw.get("externalId"),
         distance_m=raw.get("distanceM"),
         price=cents_to_eur(raw.get("priceCents")),

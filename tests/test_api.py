@@ -157,3 +157,20 @@ def test_fuel_stats() -> None:
     assert e10.cheapest_average == 1.85
     assert stats["diesel"].cheapest_start is None
     assert fuel_stats([], now) == {}
+
+
+def test_normalize_opening_hours() -> None:
+    """Both API shapes become the card's {days, start_time, end_time} list."""
+    from custom_components.tankpuls.api import normalize_opening_hours
+
+    assert normalize_opening_hours(
+        [
+            {"days": ["monday", "Fr"], "times": [{"open": "06:00", "close": "22:00"}]},
+            {"text": "Sa-So", "start": "07:00:00", "end": "21:00:00"},
+        ]
+    ) == [
+        {"days": "Mo, Fr", "start_time": "06:00", "end_time": "22:00"},
+        {"days": "Sa-So", "start_time": "07:00:00", "end_time": "21:00:00"},
+    ]
+    assert normalize_opening_hours(None) == []
+    assert normalize_opening_hours({}) == []
